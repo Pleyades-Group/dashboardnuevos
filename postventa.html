@@ -281,8 +281,8 @@
                             <thead id="tblResumenclasHead" class="uppercase font-bold border-b" style="background-color: var(--table-header); border-color: var(--table-border); color: var(--text-muted);">
                                 <tr>
                                     <th class="px-3 py-3">Clasificación</th>
-                                    <th class="px-3 py-3 text-right">PUEBLA</th>
                                     <th class="px-3 py-3 text-right">VERACRUZ</th>
+                                    <th class="px-3 py-3 text-right">PUEBLA</th>
                                     <th class="px-3 py-3 text-right">OAXACA</th>
                                     <th class="px-3 py-3 text-right">Total General</th>
                                 </tr>
@@ -824,6 +824,23 @@
             });
         }
 
+        function getAlmacenesEnOrden() {
+            const selectedAlmacen = document.getElementById('selAlmacen').value;
+            if (selectedAlmacen !== 'TODOS') {
+                return [selectedAlmacen];
+            }
+            const uniqueAlmacenes = [...new Set(masterData.map(d => d.almacen || 'VERACRUZ'))];
+            return uniqueAlmacenes.length > 0 ? uniqueAlmacenes : ['VERACRUZ', 'PUEBLA', 'OAXACA'];
+        }
+
+        function getValorResumenClasPorAlmacen(row, alm) {
+            const sUpper = String(alm || '').toUpperCase();
+            if (sUpper.includes('PUE')) return Number(row.puebla) || 0;
+            if (sUpper.includes('VER')) return Number(row.veracruz) || 0;
+            if (sUpper.includes('OAX')) return Number(row.oaxaca) || 0;
+            return Number(row[alm]) || 0;
+        }
+
         function updateDashboard() {
             const filtered = getFilteredData();
 
@@ -887,11 +904,7 @@
         }
 
         function renderCharts(filteredData) {
-            const selectedAlmacen = document.getElementById('selAlmacen').value;
-            
-            let almacenes = selectedAlmacen === 'TODOS' 
-                ? [...new Set(masterData.map(d => d.almacen || 'VERACRUZ'))]
-                : [selectedAlmacen];
+            const almacenes = getAlmacenesEnOrden();
 
             const dataRefacciones = [];
             const dataManoObra = [];
@@ -1017,10 +1030,7 @@
             tbody.innerHTML = '';
             tfoot.innerHTML = '';
 
-            const selectedAlmacen = document.getElementById('selAlmacen').value;
-            let almacenes = selectedAlmacen === 'TODOS' 
-                ? [...new Set(masterData.map(d => d.almacen || 'VERACRUZ'))]
-                : [selectedAlmacen];
+            const almacenes = getAlmacenesEnOrden();
 
             let totVRefTaller = 0, totCRefTaller = 0;
             let totVRefMostrador = 0, totCRefMostrador = 0;
@@ -1131,6 +1141,8 @@
             tfoot.innerHTML = '';
 
             const selectedAlmacen = document.getElementById('selAlmacen').value;
+            // Usar exactamente el mismo orden de almacenes que la gráfica Valor Stock por Almacén, excluyendo Córdoba
+            const almacenesOrdenados = getAlmacenesEnOrden().filter(alm => !cleanStr(alm).includes('CORDOBA'));
 
             if (selectedAlmacen !== 'TODOS') {
                 if (thead) {
@@ -1149,12 +1161,7 @@
                     const normClas = cleanStr(clas);
                     const isEstancadoOrObsoleto = normClas.includes('ESTANCADO') || normClas.includes('OBSOLETO');
                     const leyenda = getLeyendaClasificacion(clas);
-                    let valAlm = 0;
-                    const sUpper = selectedAlmacen.toUpperCase();
-                    if (sUpper.includes('PUE')) valAlm = Number(row.puebla) || 0;
-                    else if (sUpper.includes('VER')) valAlm = Number(row.veracruz) || 0;
-                    else if (sUpper.includes('OAX')) valAlm = Number(row.oaxaca) || 0;
-                    else valAlm = Number(row[selectedAlmacen]) || 0;
+                    const valAlm = getValorResumenClasPorAlmacen(row, selectedAlmacen);
 
                     totAlm += valAlm;
 
@@ -1188,31 +1195,37 @@
                     </tr>
                 `;
             } else {
+                // Construir encabezados dinámicamente en el mismo orden que Valor Stock por Almacén
                 if (thead) {
+                    const thAlmacenes = almacenesOrdenados.map(alm => `<th class="px-3 py-3 text-right">${alm}</th>`).join('');
                     thead.innerHTML = `
                         <tr>
                             <th class="px-3 py-3">Clasificación</th>
-                            <th class="px-3 py-3 text-right">PUEBLA</th>
-                            <th class="px-3 py-3 text-right">VERACRUZ</th>
-                            <th class="px-3 py-3 text-right">OAXACA</th>
+                            ${thAlmacenes}
                             <th class="px-3 py-3 text-right">Total General</th>
                         </tr>
                     `;
                 }
 
-                let totPuebla = 0, totVeracruz = 0, totOaxaca = 0, totGlobal = 0;
+                const totalesPorAlmacen = {};
+                almacenesOrdenados.forEach(alm => { totalesPorAlmacen[alm] = 0; });
+                let totGlobal = 0;
 
                 resumenClasData.forEach(row => {
                     const clas = row.clasificacion;
                     const normClas = cleanStr(clas);
                     const isEstancadoOrObsoleto = normClas.includes('ESTANCADO') || normClas.includes('OBSOLETO');
                     const leyenda = getLeyendaClasificacion(clas);
-                    const vPue = Number(row.puebla) || 0;
-                    const vVer = Number(row.veracruz) || 0;
-                    const vOax = Number(row.oaxaca) || 0;
-                    const rowTotal = vPue + vVer + vOax;
+                    let rowTotal = 0;
 
-                    totPuebla += vPue; totVeracruz += vVer; totOaxaca += vOax; totGlobal += rowTotal;
+                    const tdsHtml = almacenesOrdenados.map(alm => {
+                        const val = getValorResumenClasPorAlmacen(row, alm);
+                        totalesPorAlmacen[alm] += val;
+                        rowTotal += val;
+                        return `<td class="px-3 py-2.5 text-right font-mono ${isEstancadoOrObsoleto ? 'cursor-pointer hover:bg-amber-500/10 transition font-bold text-amber-300 select-none' : ''}" ${isEstancadoOrObsoleto ? `title="Doble click para solicitar contraseña y exportar reporte directo a Excel"` : ''}>${formatCurrency(val)}</td>`;
+                    }).join('');
+
+                    totGlobal += rowTotal;
 
                     const rowTr = document.createElement('tr');
                     rowTr.className = 'border-b hover:bg-slate-800/20';
@@ -1222,31 +1235,33 @@
                             <div class="font-bold text-amber-400">${clas}</div>
                             ${leyenda ? `<div class="text-[10px] font-medium leading-tight mt-0.5" style="color: var(--text-muted);">${leyenda}</div>` : ''}
                         </td>
-                        <td class="px-3 py-2.5 text-right font-mono ${isEstancadoOrObsoleto ? 'cursor-pointer hover:bg-amber-500/10 transition font-bold text-amber-300 select-none' : ''}" ${isEstancadoOrObsoleto ? `title="Doble click para solicitar contraseña y exportar reporte directo a Excel"` : ''}>${formatCurrency(vPue)}</td>
-                        <td class="px-3 py-2.5 text-right font-mono ${isEstancadoOrObsoleto ? 'cursor-pointer hover:bg-amber-500/10 transition font-bold text-amber-300 select-none' : ''}" ${isEstancadoOrObsoleto ? `title="Doble click para solicitar contraseña y exportar reporte directo a Excel"` : ''}>${formatCurrency(vVer)}</td>
-                        <td class="px-3 py-2.5 text-right font-mono ${isEstancadoOrObsoleto ? 'cursor-pointer hover:bg-amber-500/10 transition font-bold text-amber-300 select-none' : ''}" ${isEstancadoOrObsoleto ? `title="Doble click para solicitar contraseña y exportar reporte directo a Excel"` : ''}>${formatCurrency(vOax)}</td>
+                        ${tdsHtml}
                         <td class="px-3 py-2.5 text-right font-mono font-bold text-emerald-400">${formatCurrency(rowTotal)}</td>
                     `;
 
                     if (isEstancadoOrObsoleto) {
                         const cells = rowTr.querySelectorAll('td');
-                        const almsMap = { 1: 'PUEBLA', 2: 'VERACRUZ', 3: 'OAXACA' };
-                        [1, 2, 3].forEach(colIdx => {
-                            cells[colIdx].ondblclick = () => {
-                                promptForPassword(clas, almsMap[colIdx]);
-                            };
+                        almacenesOrdenados.forEach((alm, idx) => {
+                            const colIdx = idx + 1;
+                            if (cells[colIdx]) {
+                                cells[colIdx].ondblclick = () => {
+                                    promptForPassword(clas, alm);
+                                };
+                            }
                         });
                     }
 
                     tbody.appendChild(rowTr);
                 });
 
+                const tfootTds = almacenesOrdenados.map(alm =>
+                    `<td class="px-3 py-3 text-right font-mono text-sky-300 font-bold">${formatCurrency(totalesPorAlmacen[alm])}</td>`
+                ).join('');
+
                 tfoot.innerHTML = `
                     <tr>
                         <td class="px-3 py-3 text-amber-400 font-extrabold text-sm uppercase">TOTAL GENERAL</td>
-                        <td class="px-3 py-3 text-right font-mono text-sky-300 font-bold">${formatCurrency(totPuebla)}</td>
-                        <td class="px-3 py-3 text-right font-mono text-sky-300 font-bold">${formatCurrency(totVeracruz)}</td>
-                        <td class="px-3 py-3 text-right font-mono text-sky-300 font-bold">${formatCurrency(totOaxaca)}</td>
+                        ${tfootTds}
                         <td class="px-3 py-3 text-right font-mono text-emerald-400 font-black">${formatCurrency(totGlobal)}</td>
                     </tr>
                 `;
@@ -1820,7 +1835,9 @@
             
             const defaultAlmacenes = ['VERACRUZ', 'PUEBLA', 'OAXACA'];
             const uniqueAlmacenes = [...new Set(masterData.map(d => d.almacen || 'VERACRUZ'))];
-            const almacenesToAnalyze = uniqueAlmacenes.length > 0 ? uniqueAlmacenes : defaultAlmacenes;
+            // Excluir Córdoba del Análisis IA
+            const almacenesToAnalyze = (uniqueAlmacenes.length > 0 ? uniqueAlmacenes : defaultAlmacenes)
+                .filter(alm => !cleanStr(alm).includes('CORDOBA'));
 
             const excludeInternas = document.getElementById('chkExcludeInternas').checked;
 
@@ -1845,12 +1862,7 @@
 
                 let sumClasVal = 0;
                 resumenClasData.forEach(row => {
-                    let val = 0;
-                    const sUpper = alm.toUpperCase();
-                    if (sUpper.includes('PUE')) val = Number(row.puebla) || 0;
-                    else if (sUpper.includes('OAX')) val = Number(row.oaxaca) || 0;
-                    else if (sUpper.includes('VER')) val = Number(row.veracruz) || 0;
-                    else val = Number(row[alm]) || 0;
+                    let val = getValorResumenClasPorAlmacen(row, alm);
                     sumClasVal += val;
                 });
 
